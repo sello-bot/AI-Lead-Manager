@@ -1,0 +1,256 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  SALES_MANAGER
+  SALES_REP
+  VIEWER
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  PROPOSAL
+  NEGOTIATION
+  WON
+  LOST
+  UNQUALIFIED
+}
+
+enum LeadSource {
+  WEB_FORM
+  API
+  CSV_IMPORT
+  MANUAL
+  REFERRAL
+}
+
+enum LeadPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum NotificationType {
+  EMAIL
+  SLACK
+  IN_APP
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  passwordHash  String
+  firstName     String
+  lastName      String
+  role          UserRole  @default(SALES_REP)
+  isActive      Boolean   @default(true)
+  lastLoginAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  assignedLeads Lead[]    @relation("AssignedLeads")
+  activities    Activity[]
+  comments      Comment[]
+  apiKeys       ApiKey[]
+  
+  @@index([email])
+  @@index([role])
+}
+
+model Lead {
+  id              String        @id @default(cuid())
+  
+  // Contact Information
+  firstName       String
+  lastName        String
+  email           String
+  phone           String?
+  company         String?
+  jobTitle        String?
+  
+  // Lead Details
+  source          LeadSource
+  status          LeadStatus    @default(NEW)
+  priority        LeadPriority  @default(MEDIUM)
+  
+  // AI Enrichment Data
+  aiScore         Float?
+  aiSummary       String?       @db.Text
+  enrichedData    Json?
+  extractedData   Json?
+  sentiment       String?
+  
+  // Assignment
+  assignedToId    String?
+  assignedTo      User?         @relation("AssignedLeads", fields: [assignedToId], references: [id])
+  assignedAt      DateTime?
+  
+  // Tracking
+  isEnriched      Boolean       @default(false)
+  enrichmentError String?       @db.Text
+  enrichedAt      DateTime?
+  
+  // Metadata
+  rawData         Json?
+  ipAddress       String?
+  userAgent       String?
+  referrer        String?
+  
+  // Timestamps
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  
+  // Relations
+  activities      Activity[]
+  comments        Comment[]
+  tags            LeadTag[]
+  
+  @@index([email])
+  @@index([status])
+  @@index([assignedToId])
+  @@index([source])
+  @@index([createdAt])
+  @@index([aiScore])
+}
+
+model Activity {
+  id          String   @id @default(cuid())
+  leadId      String
+  lead        Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  
+  userId      String?
+  user        User?    @relation(fields: [userId], references: [id])
+  
+  type        String
+  description String   @db.Text
+  metadata    Json?
+  
+  createdAt   DateTime @default(now())
+  
+  @@index([leadId])
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  leadId    String
+  lead      Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  
+  content   String   @db.Text
+  isInternal Boolean @default(false)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@index([leadId])
+  @@index([userId])
+}
+
+model Tag {
+  id        String    @id @default(cuid())
+  name      String    @unique
+  color     String?
+  createdAt DateTime  @default(now())
+  
+  leads     LeadTag[]
+  
+  @@index([name])
+}
+
+model LeadTag {
+  leadId    String
+  lead      Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  
+  tagId     String
+  tag       Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  
+  createdAt DateTime @default(now())
+  
+  @@id([leadId, tagId])
+  @@index([leadId])
+  @@index([tagId])
+}
+
+model ApiKey {
+  id          String    @id @default(cuid())
+  key         String    @unique
+  name        String
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  isActive    Boolean   @default(true)
+  lastUsedAt  DateTime?
+  expiresAt   DateTime?
+  
+  requestCount Int      @default(0)
+  
+  createdAt   DateTime  @default(now())
+  
+  @@index([key])
+  @@index([userId])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  userId      String?
+  action      String
+  entityType  String
+  entityId    String?
+  changes     Json?
+  ipAddress   String?
+  userAgent   String?
+  
+  createdAt   DateTime @default(now())
+  
+  @@index([userId])
+  @@index([entityType])
+  @@index([createdAt])
+}
+
+model Notification {
+  id        String            @id @default(cuid())
+  type      NotificationType
+  recipient String
+  subject   String?
+  content   String            @db.Text
+  
+  leadId    String?
+  metadata  Json?
+  
+  sent      Boolean           @default(false)
+  sentAt    DateTime?
+  error     String?           @db.Text
+  
+  createdAt DateTime          @default(now())
+  
+  @@index([sent])
+  @@index([createdAt])
+}
+
+model Settings {
+  id    String @id @default(cuid())
+  key   String @unique
+  value Json
+  
+  updatedAt DateTime @updatedAt
+  
+  @@index([key])
+}
